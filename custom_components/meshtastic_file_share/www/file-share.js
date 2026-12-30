@@ -610,15 +610,20 @@ class FileMethods {
     const summary = gateway?.conversations[update.conversation];
     const last = cached && cached[cached.length - 1];
     if (summary && last) {
+      // Mesh Chat after 0.10.1 shows a conversation as unread from this; the message can be older than the loaded ones
+      const isLastIncoming = summary.last_in_ts === message.ts;
       gateway.conversations[update.conversation] = {
         ts: last.ts,
         text: last.text,
         direction: last.direction,
         from_short: last.from_short,
         count: Math.max(0, summary.count - 1),
+        last_in_ts: isLastIncoming ? cached.findLast((m) => m.direction === "in")?.ts ?? null : summary.last_in_ts,
       };
     } else if (summary && cached && !cached.length) {
       delete gateway.conversations[update.conversation];
+    } else if (summary) {
+      this._loadGateways(); // not opened here yet, so only Home Assistant knows what the last message is now
     }
     this._renderList();
     if (update.entry_id === this._entryId && update.conversation === this._conversation) this._renderMessages();
