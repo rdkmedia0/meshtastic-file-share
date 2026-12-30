@@ -1,0 +1,42 @@
+name: "Tests"
+
+on:
+  push:
+    branches:
+      - "main"
+  pull_request:
+    branches:
+      - "main"
+  # the add-on uses internals of the Meshtastic integration: notice when those change
+  schedule:
+    - cron: "17 5 * * 1"
+
+jobs:
+  test:
+    name: "Ruff and pytest"
+    runs-on: "ubuntu-latest"
+    steps:
+      - name: "Checkout the repository"
+        uses: "actions/checkout@v6.0.2"
+
+      - name: "Checkout the Meshtastic integration"
+        uses: "actions/checkout@v6.0.2"
+        with:
+          repository: "meshtastic/home-assistant"
+          path: "official"
+
+      - name: "Install uv"
+        run: python3 -m pip install uv
+
+      - name: "Install what the Meshtastic integration is tested with"
+        run: uv sync --project official
+
+      - name: "Ruff"
+        run: |
+          official/.venv/bin/ruff check . --exclude official
+          official/.venv/bin/ruff format --check . --exclude official
+
+      - name: "Pytest, next to the Meshtastic integration"
+        run: |
+          cp -r official/custom_components/meshtastic custom_components/
+          official/.venv/bin/python -m pytest tests -q

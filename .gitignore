@@ -1,0 +1,13 @@
+__pycache__
+.pytest_cache
+.ruff_cache
+*.egg-info
+.coverage
+coverage.xml
+.vscode
+.idea
+/.venv/
+
+# the Meshtastic integration, copied here to run the tests
+/custom_components/meshtastic/
+/official/
