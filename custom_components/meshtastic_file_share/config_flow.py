@@ -14,7 +14,6 @@ from homeassistant.helpers import selector
 from .const import (
     BUSY_RANGE,
     CONF_BUSY,
-    CONF_GATEWAY_ENTRY_ID,
     CONF_IMAGE_PX,
     CONF_MAX_KB,
     CONF_STORAGE_MB,
@@ -62,46 +61,22 @@ def _options_schema(options: Mapping[str, Any]) -> dict[Any, Any]:
 
 
 class FileShareConfigFlow(ConfigFlow, domain=DOMAIN):
-    VERSION = 1
-
-    def __init__(self) -> None:
-        self._gateway: ConfigEntry | None = None
+    VERSION = 2
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        configured = {entry.data[CONF_GATEWAY_ENTRY_ID] for entry in self._async_current_entries()}
+        await self.async_set_unique_id(DOMAIN)
+        self._abort_if_unique_id_configured()
         gateways = self.hass.config_entries.async_entries(MESHTASTIC_DOMAIN)
         if not gateways:
             return self.async_abort(reason="no_gateway")
-        free = {entry.entry_id: entry.title for entry in gateways if entry.entry_id not in configured}
-        if not free:
-            return self.async_abort(reason="already_configured")
         if user_input is not None:
-            self._gateway = self.hass.config_entries.async_get_known_entry(user_input[CONF_GATEWAY_ENTRY_ID])
-            await self.async_set_unique_id(self._gateway.entry_id)
-            self._abort_if_unique_id_configured()
-            return await self.async_step_options()
-        gateway = selector.SelectSelector(
-            selector.SelectSelectorConfig(
-                options=[selector.SelectOptionDict(value=entry_id, label=title) for entry_id, title in free.items()],
-                mode=selector.SelectSelectorMode.DROPDOWN,
-            )
-        )
-        default = next(iter(free)) if len(free) == 1 else vol.UNDEFINED
-        return self.async_show_form(
-            step_id="user",
-            data_schema=vol.Schema({vol.Required(CONF_GATEWAY_ENTRY_ID, default=default): gateway}),
-        )
-
-    async def async_step_options(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        assert self._gateway is not None  # noqa: S101
-        if user_input is not None:
-            return self.async_create_entry(
-                title=self._gateway.title, data={CONF_GATEWAY_ENTRY_ID: self._gateway.entry_id}, options=user_input
-            )
+            return self.async_create_entry(title="Meshtastic File Share", data={}, options=user_input)
         # the test builds of Mesh Chat that had file transfer built in kept these settings under the same names
-        chat = self._gateway.options.get("chat", {})
-        known = {key: chat[key] for key in OPTION_KEYS if key in chat}
-        return self.async_show_form(step_id="options", data_schema=vol.Schema(_options_schema(known)))
+        chats = [gateway.options.get("chat", {}) for gateway in gateways]
+        known = next(
+            ({key: chat[key] for key in OPTION_KEYS if key in chat} for chat in chats if "files_enable" in chat), {}
+        )
+        return self.async_show_form(step_id="user", data_schema=vol.Schema(_options_schema(known)))
 
     @staticmethod
     @callback

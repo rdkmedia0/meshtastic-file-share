@@ -103,6 +103,10 @@ class ChatBridge:
         if missing:
             raise IncompatibleError(", ".join(missing))
 
+    def is_same_chat(self, other: ChatBridge) -> bool:
+        """Tell whether the gateway still runs the same Mesh Chat; a reload makes a new one."""
+        return self._chat is other._chat
+
     @property
     def _client(self) -> Any:
         return self.entry.runtime_data.client

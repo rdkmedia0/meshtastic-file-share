@@ -333,7 +333,7 @@ class FileTransfers:
         for transfer in list(self._outgoing.values()):
             self._start(transfer)
 
-    async def async_unload(self) -> None:
+    async def async_unload(self, *, save: bool = True) -> None:
         while self._unsubscribe:
             self._unsubscribe.pop()()
         # nothing waits for the radio here: a transfer in flight is stored and resumes after the restart
@@ -344,7 +344,8 @@ class FileTransfers:
             self._cancel_ack_timer(transfer)
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
-        await self._store.async_save(self._data_to_save())
+        if save:
+            await self._store.async_save(self._data_to_save())
 
     @staticmethod
     async def async_remove(hass: HomeAssistant, entry_id: str) -> None:

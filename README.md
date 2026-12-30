@@ -16,8 +16,8 @@ Meshtastic project.
 
 1. In HACS, add `https://github.com/rdkmedia0/meshtastic-file-share` as a custom repository of the type *Integration*,
    download it and restart Home Assistant.
-2. **Settings → Devices & services → Add integration → Meshtastic File Share**, choose the gateway and the limits. Repeat for
-   every gateway that shares files.
+2. **Settings → Devices & services → Add integration → Meshtastic File Share**, and confirm the limits. It covers every
+   gateway with Mesh Chat turned on, including those you add later.
 3. Reload the browser page. A direct message in Mesh Chat now has a paperclip.
 
 ### Coming from a Mesh Chat build with file transfer built in
@@ -40,6 +40,8 @@ installed, this integration says so and does not start.
   Administrators can delete a single message or file.
 
 ## Options
+
+They apply to every gateway.
 
 | Option | Default | What it does |
 | --- | --- | --- |

@@ -7,8 +7,6 @@ from typing import Final
 DOMAIN: Final = "meshtastic_file_share"
 MESHTASTIC_DOMAIN: Final = "meshtastic"
 
-CONF_GATEWAY_ENTRY_ID: Final = "gateway_entry_id"
-
 CONF_MAX_KB: Final = "files_max_kb"
 DEFAULT_MAX_KB: Final = 32
 MAX_KB_RANGE: Final = (1, 128)

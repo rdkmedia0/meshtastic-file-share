@@ -28,13 +28,18 @@ from pytest_homeassistant.common import MockConfigEntry, async_capture_events
 
 from custom_components.meshtastic_file_share import protocol
 from custom_components.meshtastic_file_share.const import (
-    CONF_GATEWAY_ENTRY_ID,
     DOMAIN,
     EVENT_FILE_RECEIVED,
     EVENT_FILE_SENT,
 )
 from custom_components.meshtastic_file_share.protocol import Data, PacketType
-from custom_components.meshtastic_file_share.transfer import FileStatus, Timing, estimate_seconds, safe_file_name
+from custom_components.meshtastic_file_share.transfer import (
+    DATA_TRANSFERS,
+    FileStatus,
+    Timing,
+    estimate_seconds,
+    safe_file_name,
+)
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Callable
@@ -78,6 +83,7 @@ class FakeMesh:
         self.hass = hass
         self.clients: dict[int, MeshFakeClient] = {}
         self.gateways: list[Gateway] = []
+        self.addon = MockConfigEntry(domain=DOMAIN, version=2, unique_id=DOMAIN)
         self.drop_once: list[Predicate] = []  # the radio acknowledges, the other Home Assistant never sees it
         self.hold: Predicate | None = None  # like drop_once, but for as long as it is set
         self.routing: list[str | None] = []  # routing results handed to the next sends, in order
@@ -164,11 +170,12 @@ class MeshFakeClient:
 
 
 class Gateway:
-    """A gateway of the Meshtastic integration with its chat, and the entry of this add-on for it."""
+    """A gateway of the Meshtastic integration with its chat."""
 
     def __init__(self, hass: HomeAssistant, node_id: int, title: str, client: MeshFakeClient, options: Any) -> None:
         self.hass = hass
         self.client = client
+        self.options = options  # of the add-on, where a test wants them for this gateway only
         self.entry = MockConfigEntry(domain="meshtastic", title=title, options={"chat": {"enable": True}})
         self.entry.add_to_hass(hass)
         self.entry.runtime_data = SimpleNamespace(
@@ -177,26 +184,29 @@ class Gateway:
             coordinator=SimpleNamespace(data={}, gateway_available=True, async_add_listener=lambda _: lambda: None),
         )
         client.entry_id = self.entry.entry_id
-        self.addon = MockConfigEntry(
-            domain=DOMAIN, title=title, data={CONF_GATEWAY_ENTRY_ID: self.entry.entry_id}, options=options
-        )
-        self.addon.add_to_hass(hass)
         self.chat: MeshtasticChat = None  # type: ignore[assignment]
 
+    @property
+    def is_sharing(self) -> bool:
+        return self.entry.entry_id in self.hass.data.get(DATA_TRANSFERS, {})
+
     async def start(self) -> None:
+        self.entry.mock_state(self.hass, ConfigEntryState.SETUP_IN_PROGRESS)
         self.chat = await async_setup_chat(self.hass, self.entry)
         self.entry.mock_state(self.hass, ConfigEntryState.LOADED)
-        assert await self.hass.config_entries.async_setup(self.addon.entry_id)
+        await until(lambda: self.is_sharing)
+        if self.options:
+            self.files._options_entry = SimpleNamespace(options=self.options)
 
     async def stop(self) -> None:
-        if self.addon.state is ConfigEntryState.LOADED:
-            await self.hass.config_entries.async_unload(self.addon.entry_id)
+        self.entry.mock_state(self.hass, ConfigEntryState.UNLOAD_IN_PROGRESS)
         await async_unload_chat(self.hass, self.entry)
         self.entry.mock_state(self.hass, ConfigEntryState.NOT_LOADED)
+        await until(lambda: not self.is_sharing)
 
     @property
     def files(self) -> Any:
-        return self.addon.runtime_data
+        return self.hass.data[DATA_TRANSFERS][self.entry.entry_id]
 
     def message(self, conversation: str, message_id: str) -> dict[str, Any]:
         message = self.chat._find_message(conversation, message_id=message_id)
@@ -217,9 +227,13 @@ async def mesh(hass: HomeAssistant, tmp_path: Path) -> AsyncGenerator[FakeMesh]:
         patch("custom_components.meshtastic_file_share.async_register_frontend"),
         patch("custom_components.meshtastic_file_share.transfer.Timing", lambda: replace(FAST)),
     ):
+        fake.addon.add_to_hass(hass)
+        assert await hass.config_entries.async_setup(fake.addon.entry_id)
         yield fake
+        if fake.addon.state is ConfigEntryState.LOADED:
+            await hass.config_entries.async_unload(fake.addon.entry_id)
         for gateway in fake.gateways:
-            await gateway.stop()
+            await async_unload_chat(hass, gateway.entry)
 
 
 async def _start(hass: HomeAssistant, mesh: FakeMesh, node_id: int, title: str, **options: Any) -> Gateway:
@@ -691,6 +705,6 @@ def test_helpers() -> None:
 async def test_the_busy_limit_is_an_option(hass: HomeAssistant, mesh: FakeMesh) -> None:
     a, _ = await _two_gateways(hass, mesh)
     assert a.files.busy_limit == FAST.utilization_limit
-    hass.config_entries.async_update_entry(a.addon, options={"files_busy_percent": 60})
+    hass.config_entries.async_update_entry(mesh.addon, options={"files_busy_percent": 60})
     await hass.async_block_till_done()
     assert a.files.busy_limit == 60
