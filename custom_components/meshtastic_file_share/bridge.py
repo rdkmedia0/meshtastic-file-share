@@ -22,7 +22,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
 
 from .const import MESHTASTIC_DOMAIN
 from .protocol import FILE_TRANSFER_PORT
@@ -49,7 +49,6 @@ _CHAT_ATTRIBUTES = (
     "_node_names",
     "_publish",
     "gateway_id",
-    "publish_gateway",
     "requires_admin",
 )
 _CLIENT_ATTRIBUTES = ("_interface", "async_get_node_local_config", "get_node_info")
@@ -96,8 +95,6 @@ class ChatBridge:
         missing = [f"chat.{name}" for name in _CHAT_ATTRIBUTES if not hasattr(self._chat, name)]
         missing += [f"client.{name}" for name in _CLIENT_ATTRIBUTES if not hasattr(client, name)]
         interface = getattr(client, "_interface", None)
-        if not hasattr(interface, "_hold_outgoing_write"):
-            missing.append("interface._hold_outgoing_write")
         if not hasattr(getattr(interface, "_connection", None), "send_mesh_packet"):
             missing.append("connection.send_mesh_packet")
         if missing:
@@ -165,7 +162,12 @@ class ChatBridge:
     def refresh_panels(self) -> None:
         """Let open panels load the gateways again, and with them whether files can be sent."""
         if self.entry.state is ConfigEntryState.LOADED:
-            self._chat.publish_gateway()
+            if hasattr(self._chat, "publish_gateway"):
+                self._chat.publish_gateway()
+            else:  # Meshtastic 0.10.1; the script in the panel acts on it
+                async_dispatcher_send(
+                    self.hass, SIGNAL_CHAT_UPDATE, {"entry_id": self.entry.entry_id, "kind": "gateway"}
+                )
 
     @callback
     def on_history_change(self, listener: Callable[[], None]) -> CALLBACK_TYPE:
@@ -273,8 +275,9 @@ class ChatBridge:
         try:
             async with asyncio.timeout(ack_timeout):
                 interface = self._client._interface  # noqa: SLF001
-                # after a reconnect: until it is certain that this is still the same radio
-                await interface._hold_outgoing_write()  # noqa: SLF001
+                # after a reconnect: until it is certain that this is still the same radio (not in Meshtastic 0.10.1)
+                if hasattr(interface, "_hold_outgoing_write"):
+                    await interface._hold_outgoing_write()  # noqa: SLF001
                 answer = await interface._connection.send_mesh_packet(  # noqa: SLF001
                     node_id,
                     payload,

@@ -14,6 +14,8 @@ Meshtastic project.
 
 ## Install
 
+It needs the official Meshtastic integration 0.10.1 or newer, with Mesh Chat turned on.
+
 1. In HACS, add `https://github.com/rdkmedia0/meshtastic-file-share` as a custom repository of the type *Integration*,
    download it and restart Home Assistant.
 2. **Settings → Devices & services → Add integration → Meshtastic File Share**, and confirm the limits. It covers every

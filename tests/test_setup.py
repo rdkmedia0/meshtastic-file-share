@@ -124,6 +124,8 @@ async def test_gateways_come_and_go(hass: HomeAssistant, mesh: FakeMesh) -> None
     await a.start()
     assert a.files is not files
 
+    if not hasattr(a.chat, "publish_gateway"):
+        return  # Meshtastic 0.10.1 always reloads the gateway
     # Mesh Chat turned off and on without a reload of the gateway
     await async_unload_chat(hass, a.entry)
     hass.config_entries.async_update_entry(a.entry, options={"chat": {"enable": False}})
@@ -186,7 +188,7 @@ async def test_the_entries_of_the_first_test_version_become_one(hass: HomeAssist
     ("change", "key"),
     [
         (lambda chat: setattr(chat, "files", None), "built_in"),
-        (lambda chat: delattr(chat.entry.runtime_data.client._interface, "_hold_outgoing_write"), "incompatible"),
+        (lambda chat: delattr(chat.entry.runtime_data.client._interface, "_connection"), "incompatible"),
     ],
 )
 async def test_an_unsuitable_meshtastic_integration_is_named(

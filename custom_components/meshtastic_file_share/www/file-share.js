@@ -16,7 +16,6 @@ const REQUIRED = [
   "_renderMessages",
   "_renderSkeleton",
   "_renderThread",
-  "_setMessagesHtml",
   "_showError",
   "_updateComposer",
 ];
@@ -644,6 +643,8 @@ function addFiles(panel) {
     };
   };
 
+  const hasHtmlStep = typeof target._setMessagesHtml === "function"; // not in Mesh Chat 0.10.1
+
   wrap("_renderSkeleton", function (original) {
     const result = original();
     this._addFileControls();
@@ -655,7 +656,14 @@ function addFiles(panel) {
     return result;
   });
   wrap("_onUpdate", function (original, update) {
-    return update.kind === "deleted" ? this._onDeleted(update) : original();
+    if (update.kind === "deleted") return this._onDeleted(update);
+    // Mesh Chat 0.10.1 goes to the end on every update; the progress of a file must not take the reader there
+    this._isFileProgress = update.kind === "update" && update.message?.kind === "file";
+    const result = original();
+    this._isFileProgress = false;
+    // Mesh Chat 0.10.1 does not load the gateways again by itself
+    if (update.kind === "gateway") this._loadFileGateways();
+    return result;
   });
   if (target._applyUpdate) {
     wrap("_applyUpdate", function (original, messages, update) {
@@ -665,12 +673,20 @@ function addFiles(panel) {
       return undefined;
     });
   }
-  wrap("_setMessagesHtml", function (original, html) {
-    return original(this._withFiles(html));
-  });
-  wrap("_renderMessages", function (original) {
-    const result = original();
+  if (hasHtmlStep) {
+    wrap("_setMessagesHtml", function (original, html) {
+      return original(this._withFiles(html));
+    });
+  }
+  wrap("_renderMessages", function (original, { stickToBottom = false } = {}) {
     const scroller = this._messagesEl;
+    const top = scroller?.scrollTop;
+    const toBottom = (stickToBottom && !this._isFileProgress) || (scroller && scroller.scrollHeight - top - scroller.clientHeight < 80);
+    const result = original();
+    if (scroller && !hasHtmlStep) {
+      scroller.innerHTML = this._withFiles(scroller.innerHTML);
+      scroller.scrollTop = toBottom ? scroller.scrollHeight : top;
+    }
     if (scroller) this._signFileLinks(scroller, scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80);
     return result;
   });
