@@ -181,7 +181,9 @@ class Gateway:
         self.entry.runtime_data = SimpleNamespace(
             client=client,
             gateway_node={"num": node_id, "user": {"id": f"!{node_id:08x}", "longName": title}},
-            coordinator=SimpleNamespace(data={}, gateway_available=True, async_add_listener=lambda _: lambda: None),
+            coordinator=SimpleNamespace(
+                data={}, gateway_available=True, link_generation=0, async_add_listener=lambda _: lambda: None
+            ),
         )
         client.entry_id = self.entry.entry_id
         self.chat: MeshtasticChat = None  # type: ignore[assignment]

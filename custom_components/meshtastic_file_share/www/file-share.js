@@ -7,6 +7,7 @@
 // left alone and a file shows as the text "📎 name".
 
 const PANEL = "meshtastic-chat-panel";
+const ERR_CONNECTION_LOST = 3; // of home-assistant-js-websocket
 const REQUIRED = [
   "_conversationInfo",
   "_gateway",
@@ -338,6 +339,12 @@ class FileMethods {
     for (let i = 0; i < attachment.bytes.length; i += 0x8000) {
       binary += String.fromCharCode.apply(null, attachment.bytes.subarray(i, i + 0x8000));
     }
+    const key = `${attachment.entryId}|${attachment.conversation}`;
+    const before = this._needsLoad?.(key) ? null : this._messages.get(key);
+    const sending = { key, attachment, size: attachment.bytes.length, known: before && new Set(before.map((m) => m.id)) };
+    this._unconfirmedFile = null;
+    const received = new Map(); // filled by Mesh Chat after 0.10.1: message id -> the subscription that brought it
+    this._arrived = received;
     this._sending = true;
     this._renderAttachment();
     this._updateComposer();
@@ -350,11 +357,14 @@ class FileMethods {
         mime: attachment.mime,
         data: btoa(binary),
       });
-      const key = `${attachment.entryId}|${attachment.conversation}`;
-      if (this._addSent) this._reloads?.get(key)?.push({ kind: "sent", message }); // the history is being loaded again
+      // stored while the panel was not subscribed: before everything that this subscription brought
+      const arrived = new Set([...received.keys()].filter((id) => received.get(id) === this._subscription));
+      const isMissed = !received.has(message.id);
+      if (this._addSent && isMissed) this._reloads?.get(key)?.push({ kind: "sent", message, arrived }); // the history is being loaded again
       const cached = this._messages.get(key);
-      if (cached && !cached.some((m) => m.id === message.id)) {
-        cached.push(message);
+      if (cached && isMissed && !cached.some((m) => m.id === message.id)) {
+        const index = cached.findIndex((m) => arrived.has(m.id));
+        cached.splice(index < 0 ? cached.length : index, 0, message);
         if (this._entryId === attachment.entryId && this._conversation === attachment.conversation) {
           this._renderMessages({ stickToBottom: true });
         }
@@ -362,11 +372,32 @@ class FileMethods {
       if (this._attachment === attachment) this._attachment = null;
     } catch (err) {
       this._showError(errorText(err));
+      if ((err?.error?.code ?? err?.code) === ERR_CONNECTION_LOST && sending.known) {
+        this._unconfirmedFile = sending;
+        this._settleFile();
+      }
     } finally {
       this._sending = false;
+      this._arrived = null;
       this._renderAttachment();
       this._updateComposer();
     }
+  }
+
+  // the answer to sending was lost with the connection: the file stays attached until the conversation shows that it was sent
+  _settleFile() {
+    const lost = this._unconfirmedFile;
+    const messages = lost && this._messages.get(lost.key);
+    if (!messages) return;
+    const later = messages.slice(messages.findLastIndex((m) => lost.known.has(m.id)) + 1);
+    // another user of Home Assistant can send a file as well
+    const user = this._hass.user?.name ?? null;
+    const isSent = (m) => m.kind === "file" && m.direction === "out" && m.file?.size === lost.size && (m.sent_by ?? null) === user;
+    if (!later.some(isSent)) return;
+    this._unconfirmedFile = null;
+    if (this._attachment !== lost.attachment) return;
+    if (this._errorEl) this._errorEl.hidden = true;
+    this._cancelAttachment();
   }
 
   async _fileAction(action, id) {
@@ -684,6 +715,7 @@ function addFiles(panel) {
     });
   }
   wrap("_renderMessages", function (original, { stickToBottom = false } = {}) {
+    this._settleFile();
     const scroller = this._messagesEl;
     const top = scroller?.scrollTop;
     const toBottom = (stickToBottom && !this._isFileProgress) || (scroller && scroller.scrollHeight - top - scroller.clientHeight < 80);
